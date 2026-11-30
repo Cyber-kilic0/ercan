@@ -8,26 +8,58 @@ app.use(cors());
 
 let browserPromise = null;
 
+async function launchBrowser() {
+  console.log('🌐 Chromium başlatılıyor...');
+  const execPath = await chromium.executablePath();
+  console.log('📍 Binary yolu:', execPath);
+
+  // ETXTBSY önlemi: extract tamamlansın, dosya flush olsun
+  await new Promise(r => setTimeout(r, 1500));
+
+  const browser = await puppeteer.launch({
+    args: chromium.args,
+    defaultViewport: chromium.defaultViewport,
+    executablePath: execPath,
+    headless: true
+  });
+
+  browser.on('disconnected', () => {
+    console.log('⚠️ Chromium bağlantısı koptu, sıfırlanıyor');
+    browserPromise = null;
+  });
+
+  console.log('✅ Chromium hazır');
+  return browser;
+}
+
 async function getBrowser() {
   if (!browserPromise) {
-    console.log('🌐 Chromium başlatılıyor...');
-    browserPromise = puppeteer.launch({
-      args: [
-        ...chromium.args,
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-blink-features=AutomationControlled',
-        '--single-process',
-        '--no-zygote'
-      ],
-      defaultViewport: chromium.defaultViewport,
-      executablePath: await chromium.executablePath(),
-      headless: chromium.headless
+    browserPromise = launchBrowser().catch(err => {
+      console.error('❌ Chromium başlatılamadı:', err.message);
+      browserPromise = null;
+      throw err;
     });
-    console.log('✅ Chromium hazır');
   }
   return browserPromise;
+}
+
+async function getBrowserWithRetry(maxAttempts = 3) {
+  let lastErr;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      return await getBrowser();
+    } catch (e) {
+      lastErr = e;
+      console.log(`⚠️ Deneme ${i + 1}/${maxAttempts} başarısız: ${e.message}`);
+      if (/ETXTBSY|spawn/i.test(e.message)) {
+        browserPromise = null;
+        await new Promise(r => setTimeout(r, 2500));
+      } else {
+        throw e;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 app.get('/', (req, res) => res.send('StreamFinder Proxy çalışıyor ✅'));
@@ -40,7 +72,7 @@ app.get('/fetch', async (req, res) => {
   let page;
   try {
     console.log('📥 Çekiliyor:', url);
-    const browser = await getBrowser();
+    const browser = await getBrowserWithRetry();
     page = await browser.newPage();
 
     await page.setUserAgent(
