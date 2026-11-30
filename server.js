@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
-const puppeteer = require('puppeteer');
+const puppeteer = require('puppeteer-core');
+const chromium = require('@sparticuz/chromium');
 
 const app = express();
 app.use(cors());
@@ -9,17 +10,22 @@ let browserPromise = null;
 
 async function getBrowser() {
   if (!browserPromise) {
+    console.log('🌐 Chromium başlatılıyor...');
     browserPromise = puppeteer.launch({
-      headless: 'new',
       args: [
+        ...chromium.args,
         '--no-sandbox',
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-blink-features=AutomationControlled',
         '--single-process',
         '--no-zygote'
-      ]
+      ],
+      defaultViewport: chromium.defaultViewport,
+      executablePath: await chromium.executablePath(),
+      headless: chromium.headless
     });
+    console.log('✅ Chromium hazır');
   }
   return browserPromise;
 }
